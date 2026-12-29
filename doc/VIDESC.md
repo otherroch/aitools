@@ -6,7 +6,7 @@ Generate AI-powered text descriptions for video files.
 
 | | WD14 mode (default) | VL mode (`--vl`) | vLLM mode (`--vllm`) |
 |---|---|---|---|
-| **Model** | WD14 ONNX tagger | Qwen3-VL / Qwen3.8 / Qwen3-Omni / Qwen3.5 / Gemma 4 (LLM) | Any vision-language model served by a remote vLLM server |
+| **Model** | WD14 ONNX tagger | Qwen3-VL / Qwen3.8 / Qwen4 / Qwen3-Omni / Qwen3.5 / Gemma 4 (LLM) | Any vision-language model served by a remote vLLM server |
 | **Output style** | Comma-separated tag list | Fluent natural-language paragraphs | Fluent natural-language paragraphs |
 | **GPU required** | No (CPU-capable) | Strongly recommended (8 GB+ VRAM) | No (GPU runs on the remote vLLM server) |
 | **Audio support** | No | Yes (Whisper ASR integration, Qwen models only) | No |
@@ -111,9 +111,9 @@ videsc --vl --qwen38 --video ./clip.mp4 \
 videsc --vl --qwen38 --indir ./videos --ext .mp4 --outdir ./captions
 ```
 
-Qwen3.8 checkpoints use a **32 × 32 patch size** rather than the 28 × 28 patch
-used by Qwen3-VL, so the pixel budgets below are scaled by 32² for this model
-(see [Pixel / token budget](#pixel--token-budget)).
+Qwen3-family and Qwen4 checkpoints use a **32 × 32 patch size**, so the pixel
+budgets below are scaled by 32² for these models (see
+[Pixel / token budget](#pixel--token-budget)).
 
 ## Gemma 4 mode (`--vl --gemma4`)
 
