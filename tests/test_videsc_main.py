@@ -236,6 +236,170 @@ class TestVidescUnifiedCommand:
             "videsc/model/loader.py must define 'load_qwen35_model_and_processor'"
         )
 
+    # ------------------------------------------------------------------
+    # Qwen3.8 tests
+    # ------------------------------------------------------------------
+
+    def _loader_function(self, name: str):
+        """Return the ast.FunctionDef for *name* from videsc/model/loader.py."""
+        tree = ast.parse((VIDESC_ROOT / "model" / "loader.py").read_text())
+        return next(
+            (
+                node
+                for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef) and node.name == name
+            ),
+            None,
+        )
+
+    def test_parse_args_qwen38_flag_default_false(self):
+        """--qwen38 flag defaults to False when not specified."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args(["--vl", "--video", "/tmp/test.mp4"])
+        assert args.qwen38 is False
+
+    def test_parse_args_qwen38_flag_true(self):
+        """--qwen38 flag is True when specified and defaults model to the NVFP4 build."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args(["--vl", "--qwen38", "--video", "/tmp/test.mp4"])
+        assert args.qwen38 is True
+        assert args.model == "Inferact/Qwen3.8-27B-NVFP4"
+        assert args.model_hf is True
+
+    def test_parse_args_qwen38_with_model(self):
+        """--qwen38 flag works with a custom model name."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args([
+            "--vl", "--qwen38",
+            "--model", "Inferact/Qwen3.8-27B-NVFP4",
+            "--model_hf",
+            "--video", "/tmp/test.mp4",
+        ])
+        assert args.qwen38 is True
+        assert args.model == "Inferact/Qwen3.8-27B-NVFP4"
+        assert args.model_hf is True
+
+    def test_parse_args_qwen38_explicit_model_not_overridden(self):
+        """--qwen38 with explicit --model keeps the user's model choice."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args([
+            "--vl", "--qwen38",
+            "--model", "/local/models/Qwen3.8",
+            "--model_full",
+            "--video", "/tmp/test.mp4",
+        ])
+        assert args.qwen38 is True
+        assert args.model == "/local/models/Qwen3.8"
+        assert args.model_full is True
+        assert args.model_hf is False
+
+    def test_parse_args_qwen38_does_not_leak_into_qwen35(self):
+        """--qwen38 must not rewrite the model when --qwen35 is the active flag."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args(["--vl", "--qwen35", "--video", "/tmp/test.mp4"])
+        assert args.qwen38 is False
+        assert args.model == "Qwen/Qwen3.5-4B"
+        assert args.model_hf is True
+
+    def test_args_help_includes_qwen38(self):
+        """The --help output must document the --qwen38 argument."""
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.argv=['videsc','--help']; "
+                "from videsc.cli.args import parse_args; parse_args()",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        assert result.returncode == 0
+        assert "--qwen38" in result.stdout
+
+    def test_loader_has_load_qwen38_function(self):
+        """videsc/model/loader.py must define 'load_qwen38_model_and_processor'."""
+        assert self._loader_function("load_qwen38_model_and_processor") is not None, (
+            "videsc/model/loader.py must define 'load_qwen38_model_and_processor'"
+        )
+
+    def test_loader_qwen38_uses_auto_model_for_multimodal_lm(self):
+        """The Qwen3.8 loader must resolve the model via AutoModelForMultimodalLM."""
+        fn = self._loader_function("load_qwen38_model_and_processor")
+        assert fn is not None, "loader must define 'load_qwen38_model_and_processor'"
+
+        calls = {
+            ast.unparse(node.func)
+            for node in ast.walk(fn)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        }
+        assert "AutoModelForMultimodalLM.from_pretrained" in calls, (
+            "load_qwen38_model_and_processor must call "
+            "AutoModelForMultimodalLM.from_pretrained"
+        )
+        assert "AutoProcessor.from_pretrained" in calls, (
+            "load_qwen38_model_and_processor must call AutoProcessor.from_pretrained"
+        )
+
+    def test_loader_qwen38_caches_shared_model(self):
+        """The Qwen3.8 loader must publish the model via the shared batch-mode globals."""
+        fn = self._loader_function("load_qwen38_model_and_processor")
+        assert fn is not None, "loader must define 'load_qwen38_model_and_processor'"
+
+        declared = {
+            name
+            for node in ast.walk(fn)
+            if isinstance(node, ast.Global)
+            for name in node.names
+        }
+        assert "_SHARED_MODEL" in declared
+        assert "_SHARED_PROCESSOR" in declared
+
+    def test_loader_qwen38_scales_pixels_by_patch_size(self):
+        """The Qwen3.8 processor must scale min/max pixels by the model patch size."""
+        fn = self._loader_function("load_qwen38_model_and_processor")
+        assert fn is not None, "loader must define 'load_qwen38_model_and_processor'"
+
+        source = ast.unparse(fn)
+        assert "_patch_size_for_model" in source, (
+            "load_qwen38_model_and_processor must derive the patch size "
+            "via _patch_size_for_model"
+        )
+        assert "min_pixels=" in source and "max_pixels=" in source, (
+            "load_qwen38_model_and_processor must pass min_pixels/max_pixels "
+            "to the processor"
+        )
+
+    def test_run_vl_source_handles_qwen38(self):
+        """_run_vl must dispatch to the Qwen3.8 loader when --qwen38 is set."""
+        source = (VIDESC_ROOT / "main.py").read_text()
+        assert "load_qwen38_model_and_processor" in source, (
+            "_run_vl must import and call load_qwen38_model_and_processor"
+        )
+        assert "args.qwen38" in source, "_run_vl must check the --qwen38 flag"
+
+    def test_runner_dispatches_qwen38(self):
+        """runner must dispatch to the Qwen3.8 loader in threaded batch mode."""
+        source = (VIDESC_ROOT / "pipeline" / "runner.py").read_text()
+        assert "load_qwen38_model_and_processor" in source, (
+            "runner must import load_qwen38_model_and_processor"
+        )
+        assert "args.qwen38" in source, (
+            "runner.run_batch_threads must dispatch on the --qwen38 flag"
+        )
+
+    def test_qwen38_patch_size_resolves_to_32(self):
+        """_patch_size_for_model must yield 32 for Qwen3.8 model ids."""
+        from videsc.utils.helpers import _patch_size_for_model
+
+        assert _patch_size_for_model("Inferact/Qwen3.8-27B-NVFP4") == 32
+        assert _patch_size_for_model("/local/Qwen3.8") == 32
+
     def test_vl_youtube_output_dir_fallback(self):
         """In VL + YouTube mode, --output-dir should be used as fallback for --outdir."""
         from videsc.cli.args import parse_args
@@ -717,6 +881,94 @@ class TestVidescUnifiedCommand:
         )
         assert result.returncode == 0
         assert "--window-size" in result.stdout
+
+    # ── CLI flag round-trip: namespace_to_cli → parse_args ──────────────
+    #
+    # namespace_to_cli() rewrites every attribute name with underscores into a
+    # dash, so the flags declared with underscores (--model_hf, --rep_pen, ...)
+    # must also be registered under their dash spelling; otherwise the child
+    # process launched by --batch-mode subprocess dies with
+    # "error: unrecognized arguments".
+
+    def test_namespace_to_cli_rewrites_underscores_as_dashes(self):
+        """namespace_to_cli() emits every underscore flag in dash form."""
+        from videsc.cli.args import parse_args
+        from videsc.utils.helpers import namespace_to_cli
+
+        args = parse_args(["--vl", "--qwen38", "--video", "/tmp/test.mp4"])
+        cli = namespace_to_cli(args, {"video", "videos", "indir", "filelist", "ext"})
+
+        assert "--model-hf" in cli, cli
+        assert "--rep-pen" in cli, cli
+        assert "--model_hf" not in cli, cli
+        assert "--rep_pen" not in cli, cli
+
+    def test_subprocess_child_argv_round_trips_through_parse_args(self):
+        """A re-serialized argv must re-parse without argparse errors."""
+        from videsc.cli.args import parse_args
+        from videsc.utils.helpers import namespace_to_cli
+
+        args = parse_args([
+            "--vl", "--qwen38", "--video", "/tmp/test.mp4",
+            "--model_full", "--half_cpu", "--cont_prompt", "--no_meta",
+        ])
+        exclude = {
+            "videos", "indir", "filelist", "ext", "workers",
+            "sleep", "dry_run", "video", "batch_mode",
+        }
+        child = parse_args(namespace_to_cli(args, exclude))
+
+        assert child.qwen38 is True
+        assert child.model == "Inferact/Qwen3.8-27B-NVFP4"
+        assert child.model_hf is True
+        assert child.model_full is True
+        assert child.half_cpu is True
+        assert child.cont_prompt is True
+        assert child.no_meta is True
+        assert child.rep_pen == args.rep_pen
+        assert child.seed == args.seed
+
+    def test_underscore_flags_still_accepted_for_backward_compat(self):
+        """The documented underscore spellings must keep working."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args([
+            "--vl", "--gemma4", "--video", "/tmp/test.mp4",
+            "--model_hf", "--half_cpu", "--cont_prompt", "--no_meta", "--rep_pen", "1.2",
+        ])
+        assert args.model_hf is True
+        assert args.half_cpu is True
+        assert args.cont_prompt is True
+        assert args.no_meta is True
+        assert args.rep_pen == 1.2
+
+    def test_batch_subprocess_dry_run_emits_parseable_child_argv(self, tmp_path):
+        """End-to-end: subprocess dry-run must print dash-form child argv."""
+        (tmp_path / "clip.mp4").write_bytes(b"placeholder")
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(VIDESC_ROOT / "main.py"),
+                "--vl", "--qwen38",
+                "--indir", str(tmp_path), "--ext", ".mp4",
+                "--batch-mode", "subprocess", "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        assert result.returncode == 0, result.stderr
+
+        lines = [ln for ln in result.stdout.splitlines() if "[dry-run]" in ln]
+        assert lines, f"no [dry-run] child command lines in output:\n{result.stdout}"
+        joined = "\n".join(lines)
+
+        assert "--qwen38" in joined, joined
+        assert "--model-hf" in joined, joined
+        assert "--rep-pen" in joined, joined
+        assert "--model_hf" not in joined, joined
+        assert "--rep_pen" not in joined, joined
 
     # ── prompts module ──────────────────────────────────────────────────
 

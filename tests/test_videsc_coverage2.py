@@ -1102,6 +1102,7 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("m", "p"),
             ),
         )
@@ -1128,6 +1129,7 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("m", "p"),
             ),
         )
@@ -1164,6 +1166,7 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("m", "p"),
             ),
         )
@@ -1202,13 +1205,14 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: called.setdefault("omni", ("om", "op")) or ("om", "op"),
                 load_qwen35_model_and_processor=lambda _a: ("35m", "35p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
             ),
         )
         args = types.SimpleNamespace(
             videos=None, indir=None, filelist=None,
             youtube_url=None, video="/tmp/v.mp4",
-            omni=True, qwen35=False, gemma4=False,
+            omni=True, qwen38=False, qwen35=False, gemma4=False,
         )
         rc = mod._run_vl(args)
         assert rc == 0
@@ -1234,13 +1238,14 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("om", "op"),
                 load_qwen35_model_and_processor=lambda _a: called.setdefault("qwen35", ("35m", "35p")) or ("35m", "35p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
             ),
         )
         args = types.SimpleNamespace(
             videos=None, indir=None, filelist=None,
             youtube_url=None, video="/tmp/v.mp4",
-            omni=False, qwen35=True, gemma4=False,
+            omni=False, qwen38=False, qwen35=True, gemma4=False,
         )
         rc = mod._run_vl(args)
         assert rc == 0
@@ -1266,13 +1271,14 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("om", "op"),
                 load_qwen35_model_and_processor=lambda _a: ("35m", "35p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
             ),
         )
         args = types.SimpleNamespace(
             videos=None, indir=None, filelist=None,
             youtube_url=None, video="/tmp/v.mp4",
-            omni=False, qwen35=False, gemma4=True,
+            omni=False, qwen38=False, qwen35=False, gemma4=True,
         )
         rc = mod._run_vl(args)
         assert rc == 0
@@ -1399,6 +1405,7 @@ def _make_runner_stubs():
             load_model_and_processor=lambda _a: ("m", "p"),
             load_omni_model_and_processor=lambda _a: ("m", "p"),
             load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+            load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
             load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
             _maybe_set_reader=lambda _r: None,
         ),

@@ -6,7 +6,7 @@ Generate AI-powered text descriptions for video files.
 
 | | WD14 mode (default) | VL mode (`--vl`) | vLLM mode (`--vllm`) |
 |---|---|---|---|
-| **Model** | WD14 ONNX tagger | Qwen3-VL / Qwen3-Omni / Qwen3.5 / Gemma 4 (LLM) | Any vision-language model served by a remote vLLM server |
+| **Model** | WD14 ONNX tagger | Qwen3-VL / Qwen3.8 / Qwen3-Omni / Qwen3.5 / Gemma 4 (LLM) | Any vision-language model served by a remote vLLM server |
 | **Output style** | Comma-separated tag list | Fluent natural-language paragraphs | Fluent natural-language paragraphs |
 | **GPU required** | No (CPU-capable) | Strongly recommended (8 GB+ VRAM) | No (GPU runs on the remote vLLM server) |
 | **Audio support** | No | Yes (Whisper ASR integration, Qwen models only) | No |
@@ -87,6 +87,33 @@ videsc --vl --video ./clip.mp4 --model /path/to/Qwen3-VL-8B-Instruct --model_ful
 # Use Qwen3-Omni for multimodal (audio + video) understanding
 videsc --vl --video ./clip.mp4 --omni --model Qwen/Qwen3-Omni-8B --model_hf
 ```
+
+## Qwen3.8 mode (`--vl --qwen38`)
+
+Qwen3.8 is the newest Qwen vision-language family.  No `transformers` release
+exposes a dedicated class for it yet, so `videsc` resolves the architecture from
+the checkpoint config (`AutoModelForMultimodalLM`) instead of hard-coding one.
+NVFP4-quantised checkpoints ship their own quantisation config, so `--quant` is
+optional for them.
+
+`--qwen38` defaults `--model` to `Inferact/Qwen3.8-27B-NVFP4` and implies
+`--model_hf`; it is mutually exclusive with `--omni`, `--qwen35` and `--gemma4`.
+
+```bash
+# Describe a single video with the default Qwen3.8 27B NVFP4 model
+videsc --vl --qwen38 --video ./clip.mp4
+
+# Use a different Qwen3.8 checkpoint (HuggingFace id or local path)
+videsc --vl --qwen38 --video ./clip.mp4 \
+       --model Qwen/Qwen3.8-8B-Instruct --model_hf
+
+# Batch-describe a directory of videos (one shared model in threads mode)
+videsc --vl --qwen38 --indir ./videos --ext .mp4 --outdir ./captions
+```
+
+Qwen3.8 checkpoints use a **32 × 32 patch size** rather than the 28 × 28 patch
+used by Qwen3-VL, so the pixel budgets below are scaled by 32² for this model
+(see [Pixel / token budget](#pixel--token-budget)).
 
 ## Gemma 4 mode (`--vl --gemma4`)
 
@@ -387,6 +414,7 @@ Output `.txt` files are placed alongside each video in a `desc-<model>` subdirec
 | `--model_hf` | — | Treat `--model` as a HuggingFace model id or local directory |
 | `--model_full` | — | Treat `--model` as a full filesystem path |
 | `--omni` | — | Load as Qwen3-Omni (multimodal audio + video model) |
+| `--qwen38` | — | Load as Qwen3.8; defaults `--model` to `Inferact/Qwen3.8-27B-NVFP4` (implies `--model_hf`) |
 | `--qwen35` | — | Load as Qwen3.5; defaults `--model` to `Qwen/Qwen3.5-4B` |
 | `--gemma4` | — | Load as Gemma 4; defaults `--model` to `google/gemma-4-4b-it` |
 | `--gemma4-chunk-duration` | `30.0` | Max seconds per video chunk when using `--gemma4` |
@@ -399,6 +427,9 @@ Output `.txt` files are placed alongside each video in a `desc-<model>` subdirec
 | `--quant` | `none` | Weight quantisation: `none`, `8bit`, or `4bit` |
 | `--max-new-tokens` | `8192` | Maximum tokens to generate |
 | `--optimize` | — | Compile the model with `torch.compile` for faster inference |
+
+> Flags declared with an underscore also accept the hyphenated spelling — `--model_hf`
+> and `--model-hf`, `--model_full` and `--model-full` — and the two are equivalent.
 
 #### Video decoding & frame sampling
 
@@ -414,7 +445,7 @@ Output `.txt` files are placed alongside each video in a `desc-<model>` subdirec
 
 #### Pixel / token budget
 
-These values are *edge multipliers*: the actual pixel count per frame is `value × 28 × 28` (e.g. `--max-pixels 1280` → 1 003 520 pixels per frame). Adjust them to trade off detail against VRAM usage and throughput.
+These values are *edge multipliers*: the actual pixel count per frame is `value × 28 × 28` (e.g. `--max-pixels 1280` → 1 003 520 pixels per frame). Adjust them to trade off detail against VRAM usage and throughput. Qwen3.8 (`--qwen38`) checkpoints use a 32 × 32 patch, so the multiplier is 32² for that model.
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -442,6 +473,9 @@ These values are *edge multipliers*: the actual pixel count per frame is `value 
 | `--seed` | `4051888` | Random seed |
 | `--half_cpu` | — | Limit PyTorch to half the available CPU cores |
 | `--dry` | — | Load the model but skip generation (for testing) |
+
+> Same interchangeability applies here: `--cont_prompt`/`--cont-prompt`,
+> `--no_meta`/`--no-meta`, `--rep_pen`/`--rep-pen`, `--half_cpu`/`--half-cpu`.
 
 ### vLLM mode arguments (`--vllm`)
 
