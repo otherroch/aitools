@@ -1102,7 +1102,9 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen4_model_and_processor=lambda _a: ("m", "p"),
             ),
         )
         args = types.SimpleNamespace(
@@ -1128,7 +1130,9 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen4_model_and_processor=lambda _a: ("m", "p"),
             ),
         )
         monkeypatch.setitem(
@@ -1164,7 +1168,9 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("m", "p"),
+                load_qwen4_model_and_processor=lambda _a: ("m", "p"),
             ),
         )
         monkeypatch.setitem(
@@ -1202,13 +1208,15 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: called.setdefault("omni", ("om", "op")) or ("om", "op"),
                 load_qwen35_model_and_processor=lambda _a: ("35m", "35p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
+                load_qwen4_model_and_processor=lambda _a: ("4m", "4p"),
             ),
         )
         args = types.SimpleNamespace(
             videos=None, indir=None, filelist=None,
             youtube_url=None, video="/tmp/v.mp4",
-            omni=True, qwen35=False, gemma4=False,
+            omni=True, qwen38=False, qwen35=False, gemma4=False, qwen4=False,
         )
         rc = mod._run_vl(args)
         assert rc == 0
@@ -1234,13 +1242,15 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("om", "op"),
                 load_qwen35_model_and_processor=lambda _a: called.setdefault("qwen35", ("35m", "35p")) or ("35m", "35p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
+                load_qwen4_model_and_processor=lambda _a: ("4m", "4p"),
             ),
         )
         args = types.SimpleNamespace(
             videos=None, indir=None, filelist=None,
             youtube_url=None, video="/tmp/v.mp4",
-            omni=False, qwen35=True, gemma4=False,
+            omni=False, qwen38=False, qwen35=True, gemma4=False, qwen4=False,
         )
         rc = mod._run_vl(args)
         assert rc == 0
@@ -1266,17 +1276,53 @@ class TestMainAdditionalBranches:
                 load_model_and_processor=lambda _a: ("m", "p"),
                 load_omni_model_and_processor=lambda _a: ("om", "op"),
                 load_qwen35_model_and_processor=lambda _a: ("35m", "35p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
+                load_qwen4_model_and_processor=lambda _a: ("4m", "4p"),
             ),
         )
         args = types.SimpleNamespace(
             videos=None, indir=None, filelist=None,
             youtube_url=None, video="/tmp/v.mp4",
-            omni=False, qwen35=False, gemma4=True,
+            omni=False, qwen38=False, qwen35=False, gemma4=True, qwen4=False,
         )
         rc = mod._run_vl(args)
         assert rc == 0
         assert "gemma4" in called
+
+    def test_run_vl_qwen4_model(self, monkeypatch):
+        """_run_vl with qwen4=True calls load_qwen4_model_and_processor."""
+        mod = self._import_main(monkeypatch)
+        called = {}
+        monkeypatch.setitem(
+            sys.modules,
+            "videsc.pipeline.runner",
+            types.SimpleNamespace(
+                run_batch=lambda _a: 0,
+                run_single_video=lambda *_a: called.setdefault("single", 0) or 0,
+                run_single_video_gemma4=lambda *_a: 0,
+            ),
+        )
+        monkeypatch.setitem(
+            sys.modules,
+            "videsc.model.loader",
+            types.SimpleNamespace(
+                load_model_and_processor=lambda _a: ("m", "p"),
+                load_omni_model_and_processor=lambda _a: ("om", "op"),
+                load_qwen35_model_and_processor=lambda _a: ("35m", "35p"),
+                load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
+                load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
+                load_qwen4_model_and_processor=lambda _a: called.setdefault("qwen4", ("4m", "4p")) or ("4m", "4p"),
+            ),
+        )
+        args = types.SimpleNamespace(
+            videos=None, indir=None, filelist=None,
+            youtube_url=None, video="/tmp/v.mp4",
+            omni=False, qwen38=False, qwen35=False, gemma4=False, qwen4=True,
+        )
+        rc = mod._run_vl(args)
+        assert rc == 0
+        assert "qwen4" in called
 
     # --- _run_wd14 ---
 
@@ -1399,7 +1445,9 @@ def _make_runner_stubs():
             load_model_and_processor=lambda _a: ("m", "p"),
             load_omni_model_and_processor=lambda _a: ("m", "p"),
             load_qwen35_model_and_processor=lambda _a: ("m", "p"),
+            load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
             load_gemma4_model_and_processor=lambda _a: ("gm", "gp"),
+            load_qwen4_model_and_processor=lambda _a: ("4m", "4p"),
             _maybe_set_reader=lambda _r: None,
         ),
         "videsc.audio.transcription": types.SimpleNamespace(

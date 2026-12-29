@@ -15,8 +15,10 @@ import torch
 from videsc.model.loader import (
     load_model_and_processor,
     load_omni_model_and_processor,
+    load_qwen38_model_and_processor,
     load_qwen35_model_and_processor,
     load_gemma4_model_and_processor,
+    load_qwen4_model_and_processor,
     _maybe_set_reader,
 )
 from videsc.audio.transcription import transcribe_audio_from_video
@@ -843,10 +845,14 @@ def run_batch_threads(args) -> int:
 
     if args.omni:
         model, processor = load_omni_model_and_processor(args)
+    elif args.qwen38:
+        model, processor = load_qwen38_model_and_processor(args)
     elif args.qwen35:
         model, processor = load_qwen35_model_and_processor(args)
     elif getattr(args, "gemma4", False):
         model, processor = load_gemma4_model_and_processor(args)
+    elif getattr(args, "qwen4", False):
+        model, processor = load_qwen4_model_and_processor(args)
     else:
         model, processor = load_model_and_processor(args)
 
