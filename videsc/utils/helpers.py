@@ -5,7 +5,7 @@ from typing import List, Any
 
 def _patch_size_for_model(model_id: str) -> int:
     """Return the patch size (32 for Qwen3, 28 for Qwen2.5)."""
-    return 32 if "qwen3" in model_id.lower() else 28
+    return 32 if ("qwen3" in model_id.lower() or "qwen4" in model_id.lower()) else 28
 
 
 def _edge_to_pixels(edge: int, patch: int) -> int:

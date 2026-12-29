@@ -11,7 +11,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Generate AI-powered text descriptions for video files.\n\n"
             "By default uses the WD14 ONNX tagger for fast, tag-based captions.\n"
             "Pass --vl to use a Qwen3-VL vision-language model for rich,\n"
-            "natural-language descriptions instead."
+            "natural-language descriptions instead.\n"
+            "VL model variants: --omni, --qwen38, --qwen35, --gemma4, --qwen4."
         ),
         formatter_class=argparse.RawTextHelpFormatter,
     )
@@ -20,7 +21,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--vl",
         action="store_true",
-        help="Use a vision-language model (Qwen3-VL, Qwen3-Omni, Qwen3.8, Qwen3.5, or Gemma 4) instead of the WD14 tagger.",
+        help="Use a vision-language model (Qwen3-VL, Qwen3-Omni, Qwen3.8, Qwen3.5, Gemma 4, or Qwen 4.0) instead of the WD14 tagger.",
     )
     p.add_argument(
         "--vllm",
@@ -163,6 +164,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     model_group.add_argument("--qwen38", action="store_true", help="model is Qwen3.8 (default: Inferact/Qwen3.8-27B-NVFP4)")
     model_group.add_argument("--qwen35", action="store_true", help="model is Qwen3.5 (e.g. Qwen/Qwen3.5-4B)")
     model_group.add_argument("--gemma4", action="store_true", help="model is Gemma 4 (e.g. google/gemma-4-4eb-it)")
+    model_group.add_argument("--qwen4", action="store_true", help="model is Qwen 4.0 (default: RedHatAI/Qwen4-35B-A3B-NVFP4)")
     vl.add_argument(
         "--gemma4-chunk-duration",
         type=float,
@@ -463,6 +465,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # default to the Gemma 4 4B instruction-tuned model on HuggingFace.
     if args.gemma4 and args.model == _VL_DEFAULT_MODEL:
         args.model = "google/gemma-4-4eb-it"
+        args.model_hf = True
+
+    # When --qwen4 is set and the user didn't explicitly change --model,
+    # default to the Qwen 4.0 NVFP4 model on HuggingFace so the loader resolves correctly.
+    if args.qwen4 and args.model == _VL_DEFAULT_MODEL:
+        args.model = "RedHatAI/Qwen4-35B-A3B-NVFP4"
         args.model_hf = True
 
     # Post-parse validation for Gemma 4 mode.

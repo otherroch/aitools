@@ -400,6 +400,160 @@ class TestVidescUnifiedCommand:
         assert _patch_size_for_model("Inferact/Qwen3.8-27B-NVFP4") == 32
         assert _patch_size_for_model("/local/Qwen3.8") == 32
 
+    # ------------------------------------------------------------------
+    # Qwen 4.0 tests
+    # ------------------------------------------------------------------
+
+    def test_parse_args_qwen4_flag_default_false(self):
+        """--qwen4 flag defaults to False when not specified."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args(["--vl", "--video", "/tmp/test.mp4"])
+        assert args.qwen4 is False
+
+    def test_parse_args_qwen4_flag_true(self):
+        """--qwen4 flag is True when specified and defaults model to the NVFP4 build."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args(["--vl", "--qwen4", "--video", "/tmp/test.mp4"])
+        assert args.qwen4 is True
+        assert args.model == "RedHatAI/Qwen4-35B-A3B-NVFP4"
+        assert args.model_hf is True
+
+    def test_parse_args_qwen4_with_model(self):
+        """--qwen4 flag works with a custom model name."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args([
+            "--vl", "--qwen4",
+            "--model", "RedHatAI/Qwen4-35B-A3B-NVFP4",
+            "--model_hf",
+            "--video", "/tmp/test.mp4",
+        ])
+        assert args.qwen4 is True
+        assert args.model == "RedHatAI/Qwen4-35B-A3B-NVFP4"
+        assert args.model_hf is True
+
+    def test_parse_args_qwen4_explicit_model_not_overridden(self):
+        """--qwen4 with explicit --model keeps the user's model choice."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args([
+            "--vl", "--qwen4",
+            "--model", "/local/models/Qwen4",
+            "--model_full",
+            "--video", "/tmp/test.mp4",
+        ])
+        assert args.qwen4 is True
+        assert args.model == "/local/models/Qwen4"
+        assert args.model_full is True
+        assert args.model_hf is False
+
+    def test_parse_args_qwen4_does_not_leak_into_qwen38(self):
+        """--qwen4 must not rewrite the model when --qwen38 is the active flag."""
+        from videsc.cli.args import parse_args
+
+        args = parse_args(["--vl", "--qwen38", "--video", "/tmp/test.mp4"])
+        assert args.qwen4 is False
+        assert args.model == "Inferact/Qwen3.8-27B-NVFP4"
+        assert args.model_hf is True
+
+    def test_args_help_includes_qwen4(self):
+        """The --help output must document the --qwen4 argument."""
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.argv=['videsc','--help']; "
+                "from videsc.cli.args import parse_args; parse_args()",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        assert result.returncode == 0
+        assert "--qwen4" in result.stdout
+
+    def test_loader_has_load_qwen4_function(self):
+        """videsc/model/loader.py must define 'load_qwen4_model_and_processor'."""
+        assert self._loader_function("load_qwen4_model_and_processor") is not None, (
+            "videsc/model/loader.py must define 'load_qwen4_model_and_processor'"
+        )
+
+    def test_loader_qwen4_uses_auto_model_for_multimodal_lm(self):
+        """The Qwen 4.0 loader must resolve the model via AutoModelForMultimodalLM."""
+        fn = self._loader_function("load_qwen4_model_and_processor")
+        assert fn is not None, "loader must define 'load_qwen4_model_and_processor'"
+
+        calls = {
+            ast.unparse(node.func)
+            for node in ast.walk(fn)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        }
+        assert "AutoModelForMultimodalLM.from_pretrained" in calls, (
+            "load_qwen4_model_and_processor must call "
+            "AutoModelForMultimodalLM.from_pretrained"
+        )
+        assert "AutoProcessor.from_pretrained" in calls, (
+            "load_qwen4_model_and_processor must call AutoProcessor.from_pretrained"
+        )
+
+    def test_loader_qwen4_caches_shared_model(self):
+        """The Qwen 4.0 loader must publish the model via the shared batch-mode globals."""
+        fn = self._loader_function("load_qwen4_model_and_processor")
+        assert fn is not None, "loader must define 'load_qwen4_model_and_processor'"
+
+        declared = {
+            name
+            for node in ast.walk(fn)
+            if isinstance(node, ast.Global)
+            for name in node.names
+        }
+        assert "_SHARED_MODEL" in declared
+        assert "_SHARED_PROCESSOR" in declared
+
+    def test_loader_qwen4_scales_pixels_by_patch_size(self):
+        """The Qwen 4.0 processor must scale min/max pixels by the model patch size."""
+        fn = self._loader_function("load_qwen4_model_and_processor")
+        assert fn is not None, "loader must define 'load_qwen4_model_and_processor'"
+
+        source = ast.unparse(fn)
+        assert "_patch_size_for_model" in source, (
+            "load_qwen4_model_and_processor must derive the patch size "
+            "via _patch_size_for_model"
+        )
+        assert "min_pixels=" in source and "max_pixels=" in source, (
+            "load_qwen4_model_and_processor must pass min_pixels/max_pixels "
+            "to the processor"
+        )
+
+    def test_run_vl_source_handles_qwen4(self):
+        """_run_vl must dispatch to the Qwen 4.0 loader when --qwen4 is set."""
+        source = (VIDESC_ROOT / "main.py").read_text()
+        assert "load_qwen4_model_and_processor" in source, (
+            "_run_vl must import and call load_qwen4_model_and_processor"
+        )
+        assert 'getattr(args, "qwen4"' in source, (
+            "_run_vl must check the --qwen4 flag"
+        )
+
+    def test_runner_dispatches_qwen4(self):
+        """runner must dispatch to the Qwen 4.0 loader in threaded batch mode."""
+        source = (VIDESC_ROOT / "pipeline" / "runner.py").read_text()
+        assert "load_qwen4_model_and_processor" in source, (
+            "runner must import load_qwen4_model_and_processor"
+        )
+        assert 'getattr(args, "qwen4"' in source, (
+            "runner.run_batch_threads must dispatch on the --qwen4 flag"
+        )
+
+    def test_qwen4_patch_size_resolves_to_32(self):
+        """_patch_size_for_model must yield 32 for Qwen 4.0 model ids."""
+        from videsc.utils.helpers import _patch_size_for_model
+
+        assert _patch_size_for_model("RedHatAI/Qwen4-35B-A3B-NVFP4") == 32
+        assert _patch_size_for_model("/local/Qwen4") == 32
+
     def test_vl_youtube_output_dir_fallback(self):
         """In VL + YouTube mode, --output-dir should be used as fallback for --outdir."""
         from videsc.cli.args import parse_args

@@ -409,6 +409,68 @@ class TestLoader:
         loader.load_model_and_processor(args)
         assert calls == {"model": 1, "processor": 1}
 
+    def test_load_qwen4_model_and_processor(self, monkeypatch):
+        calls = {"model": 0, "processor": 0}
+        seen_kwargs = {}
+
+        class FakeModelClass:
+            @staticmethod
+            def from_pretrained(*_a, **_kw):
+                calls["model"] += 1
+                return object()
+
+        class FakeProcessorClass:
+            @staticmethod
+            def from_pretrained(*_a, **_kw):
+                calls["processor"] += 1
+                seen_kwargs.update(_kw)
+                return object()
+
+        torch_stub = types.SimpleNamespace(set_num_threads=lambda _n: None, compile=lambda m, **_k: m)
+        transformers_stub = types.SimpleNamespace(
+            Qwen3VLForConditionalGeneration=FakeModelClass,
+            Qwen3VLMoeForConditionalGeneration=FakeModelClass,
+            AutoProcessor=FakeProcessorClass,
+            AutoModelForMultimodalLM=FakeModelClass,
+            BitsAndBytesConfig=lambda **_k: object(),
+            Qwen3OmniMoeForConditionalGeneration=FakeModelClass,
+            Qwen3OmniMoeProcessor=FakeProcessorClass,
+            Qwen3_5ForConditionalGeneration=FakeModelClass,
+        )
+        loader = _import_fresh(
+            monkeypatch,
+            "videsc.model.loader",
+            {
+                "torch": torch_stub,
+                "torchsummary": types.SimpleNamespace(summary=lambda *_a, **_k: None),
+                "transformers": transformers_stub,
+            },
+        )
+        loader._SHARED_MODEL = None
+        loader._SHARED_PROCESSOR = None
+        args = types.SimpleNamespace(
+            model_hf=True,
+            model_full=False,
+            model="RedHatAI/Qwen4-35B-A3B-NVFP4",
+            half_cpu=False,
+            quant="none",
+            reader="auto",
+            attn="sdpa",
+            optimize=False,
+            min_pixels=128,
+            max_pixels=256,
+        )
+        m, p = loader.load_qwen4_model_and_processor(args)
+        assert m is not None and p is not None
+        assert calls == {"model": 1, "processor": 1}
+        # The processor must scale pixel limits by the Qwen 4.0 patch size (32).
+        assert seen_kwargs.get("min_pixels") == 128 * 32 * 32
+        assert seen_kwargs.get("max_pixels") == 256 * 32 * 32
+        # Second call must reuse the cached model/processor.
+        m2, p2 = loader.load_qwen4_model_and_processor(args)
+        assert (m2, p2) == (m, p)
+        assert calls == {"model": 1, "processor": 1}
+
     def test_load_omni_and_qwen35_paths(self, monkeypatch):
         class FakeModelClass:
             @staticmethod
@@ -505,12 +567,13 @@ class TestVidescMainRuntime:
                 load_qwen35_model_and_processor=lambda _a: ("35m", "35p"),
                 load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("g4m", "g4p"),
+                load_qwen4_model_and_processor=lambda _a: ("4m", "4p"),
             ),
         )
         assert mod._run_vl(dummy_args) == 5
 
         single = types.SimpleNamespace(
-            videos=None, indir=None, filelist=None, youtube_url=None, omni=False, qwen38=False, qwen35=False, gemma4=False
+            videos=None, indir=None, filelist=None, youtube_url=None, omni=False, qwen38=False, qwen35=False, gemma4=False, qwen4=False
         )
         assert mod._run_vl(single) == 0
 
@@ -535,6 +598,7 @@ class TestVidescMainRuntime:
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("g4m", "g4p"),
+                load_qwen4_model_and_processor=lambda _a: ("4m", "4p"),
             ),
         )
         monkeypatch.setitem(
@@ -572,6 +636,7 @@ class TestRunner:
                 load_qwen35_model_and_processor=lambda _a: ("m", "p"),
                 load_qwen38_model_and_processor=lambda _a: ("38m", "38p"),
                 load_gemma4_model_and_processor=lambda _a: ("g4m", "g4p"),
+                load_qwen4_model_and_processor=lambda _a: ("4m", "4p"),
                 _maybe_set_reader=lambda _r: None,
             ),
             "videsc.audio.transcription": types.SimpleNamespace(transcribe_audio_from_video=lambda *_a, **_k: (None, [])),
@@ -619,13 +684,13 @@ class TestRunner:
     def test_run_batch_threads_no_inputs_and_dry_run(self, monkeypatch, tmp_path):
         runner = self._import_runner(monkeypatch)
         monkeypatch.setattr(runner, "expand_inputs", lambda *_a, **_k: [])
-        args = types.SimpleNamespace(videos=None, indir=None, ext=[], filelist=None, dry_run=False, workers=1, omni=False, qwen38=False, qwen35=False, gemma4=False)
+        args = types.SimpleNamespace(videos=None, indir=None, ext=[], filelist=None, dry_run=False, workers=1, omni=False, qwen38=False, qwen35=False, gemma4=False, qwen4=False)
         assert runner.run_batch_threads(args) == 3
 
         vid = tmp_path / "v.mp4"
         vid.write_text("x")
         monkeypatch.setattr(runner, "expand_inputs", lambda *_a, **_k: [vid])
-        args2 = types.SimpleNamespace(videos=None, indir=None, ext=[], filelist=None, dry_run=True, workers=1, omni=False, qwen38=False, qwen35=False, gemma4=False)
+        args2 = types.SimpleNamespace(videos=None, indir=None, ext=[], filelist=None, dry_run=True, workers=1, omni=False, qwen38=False, qwen35=False, gemma4=False, qwen4=False)
         assert runner.run_batch_threads(args2) == 0
 
     def test_run_batch_threads_executes_futures(self, monkeypatch, tmp_path):
@@ -636,7 +701,7 @@ class TestRunner:
         v2.write_text("x")
         monkeypatch.setattr(runner, "expand_inputs", lambda *_a, **_k: [v1, v2])
         monkeypatch.setattr(runner, "run_single_video", lambda *_a, **_k: 0)
-        args = types.SimpleNamespace(videos=None, indir=None, ext=[], filelist=None, dry_run=False, workers=2, omni=False, qwen38=False, qwen35=False, gemma4=False)
+        args = types.SimpleNamespace(videos=None, indir=None, ext=[], filelist=None, dry_run=False, workers=2, omni=False, qwen38=False, qwen35=False, gemma4=False, qwen4=False)
         assert runner.run_batch_threads(args) == 0
 
     def test_run_batch_subprocess_executes_processes(self, monkeypatch, tmp_path):
