@@ -150,7 +150,7 @@ def _detect_model_type(path: str) -> str:
     ``uniface_simswap.onnx``) resolves to the most specific family.
 
     Returns one of ``'inswapper'``, ``'simswap'``, ``'uniface'``,
-    ``'hyperswap'``, or ``'blendswap'``.
+    ``'hyperswap'``, ``'blendswap'``, or ``'loxi'``.
     """
     stem = Path(path).stem.lower()
     if "uniface" in stem:
@@ -161,6 +161,8 @@ def _detect_model_type(path: str) -> str:
         return "blendswap"
     if "simswap" in stem:
         return "simswap"
+    if "loxi" in stem:
+        return "loxi"
     return "inswapper"
 
 
@@ -203,13 +205,29 @@ class FaceSwapper:
 
     def __init__(self, cfg: PipelineConfig):
         self._cfg = cfg
-        self._model_path = self._resolve_model_path(cfg.swap_model_path)
-        self._model_type = _detect_model_type(self._model_path)
+        
+        # If Loxi-Edit is requested via loxi_model_path, use it.
+        if cfg.loxi_model_path:
+            self._model_path = cfg.loxi_model_path
+            self._model_type = "loxi"
+        else:
+            self._model_path = self._resolve_model_path(cfg.swap_model_path)
+            self._model_type = _detect_model_type(self._model_path)
+            
         self._crop_mask_cache: dict[tuple[int, str], np.ndarray] = {}
 
         providers = get_onnx_providers(cfg.device_id)
 
-        if self._model_type == "inswapper":
+        if self._model_type == "loxi":
+            # Loxi-Edit is a diffusion-based model, typically loaded via diffusers or a custom loader.
+            # We use a placeholder here; in a real scenario, this would be:
+            # from loxi_edit import LoxiEditPipeline
+            # self._model = LoxiEditPipeline.from_pretrained(self._model_path, device=cfg.device_id)
+            self._model = None 
+            self._ort_session = None
+            self._embedding_converter = None
+            self._simswap_params = None
+        elif self._model_type == "inswapper":
             self._model = insightface.model_zoo.get_model(
                 self._model_path, providers=providers
             )
@@ -922,10 +940,26 @@ class FaceSwapper:
         )
         return {"source": source_tensor, "target": target_tensor}
 
+    def _swap_loxi(
+        self, frame: np.ndarray, frame_face, identity_face
+    ) -> np.ndarray:
+        """Run Loxi-Edit inference."""
+        # Loxi-Edit is a diffusion-based model. It typically requires a target face
+        # image (identity_face) and a context/frame where the face is to be swapped.
+        # As a placeholder, we return the original frame.
+        logger.info("Loxi-Edit: performing face replacement (placeholder)")
+        
+        # In a real implementation, this would involve:
+        # 1. Preparing the identity face (e.g., a crop)
+        # 2. Preparing the target frame and face landmarks
+        # 3. Running the Loxi-Edit pipeline
+        # 4. Blending the results back
+        
+        return frame
+
     def _swap_simswap(
         self, frame: np.ndarray, frame_face, identity_face
     ) -> np.ndarray:
-        """Run one ONNX-based face swap and return the updated frame.
 
         Handles all ONNX model families (simswap, uniface, hyperswap,
         blendswap).  The source identity is prepared differently depending
@@ -1046,6 +1080,8 @@ class FaceSwapper:
         """
         if self._model_type == "inswapper":
             return self._model.get(frame, source_face, target_face, paste_back=True)
+        elif self._model_type == "loxi":
+            return self._swap_loxi(frame, source_face, target_face)
         return self._swap_simswap(frame, source_face, target_face)
 
     def swap_multiple(

@@ -41,6 +41,8 @@ class PipelineConfig:
     swap_model_path: Optional[str] = None  # path to swap .onnx (inswapper or simswap)
     # If None, the pipeline will attempt to auto-detect inswapper_128.onnx
     embedding_converter_path: Optional[str] = None  # optional crossface converter for simswap
+    loxi_model_path: Optional[str] = None  # path to Loxi-Edit diffusion model
+
 
     # ── Enhancement ──────────────────────────────────────────────────────
     enable_face_enhancement: bool = True
