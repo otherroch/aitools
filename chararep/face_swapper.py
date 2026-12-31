@@ -1001,7 +1001,7 @@ class FaceSwapper:
         self, frame: np.ndarray, frame_face, identity_face
     ) -> np.ndarray:
 
-        Handles all ONNX model families (simswap, uniface, hyperswap,
+        """Handles all ONNX model families (simswap, uniface, hyperswap,
         blendswap).  The source identity is prepared differently depending
         on ``self._simswap_params["source_type"]``:
 
