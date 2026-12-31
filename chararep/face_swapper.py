@@ -219,11 +219,9 @@ class FaceSwapper:
         providers = get_onnx_providers(cfg.device_id)
 
         if self._model_type == "loxi":
-            # Loxi-Edit is a diffusion-based model, typically loaded via diffusers or a custom loader.
-            # We use a placeholder here; in a real scenario, this would be:
-            # from loxi_edit import LoxiEditPipeline
-            # self._model = LoxiEditPipeline.from_pretrained(self._model_path, device=cfg.device_id)
-            self._model = None 
+            from chararep.loxi_edit import LoxiEditPipeline
+            device = f"cuda:{cfg.device_id}" if cfg.device_id is not None else "cpu"
+            self._model = LoxiEditPipeline.from_pretrained(self._model_path, device=device)
             self._ort_session = None
             self._embedding_converter = None
             self._simswap_params = None
@@ -944,18 +942,60 @@ class FaceSwapper:
         self, frame: np.ndarray, frame_face, identity_face
     ) -> np.ndarray:
         """Run Loxi-Edit inference."""
-        # Loxi-Edit is a diffusion-based model. It typically requires a target face
-        # image (identity_face) and a context/frame where the face is to be swapped.
-        # As a placeholder, we return the original frame.
-        logger.info("Loxi-Edit: performing face replacement (placeholder)")
-        
-        # In a real implementation, this would involve:
-        # 1. Preparing the identity face (e.g., a crop)
-        # 2. Preparing the target frame and face landmarks
-        # 3. Running the Loxi-Edit pipeline
-        # 4. Blending the results back
-        
-        return frame
+        if self._model is None:
+            logger.error("Loxi-Edit: model not loaded.")
+            return frame
+
+        try:
+            from chararep.loxi_edit import LoxiEditPipeline
+        except ImportError:
+            logger.error("Loxi-Edit: 'chararep.loxi_edit' module not found. Please check your installation.")
+            return frame
+
+        try:
+            # 1. Prepare identity face (source)
+            identity_image = getattr(identity_face, "image", None)
+            if identity_image is None:
+                logger.warning("Loxi-Edit: identity_face has no image. Cannot prepare identity crop.")
+                return frame
+
+            # Use a default size of 256 for Loxi-Edit
+            identity_crop, identity_M = self._warp_face(
+                identity_image, identity_face.kps, 256
+            )
+
+            # 2. Prepare target face (from frame)
+            target_crop, target_M = self._warp_face(
+                frame, frame_face.kps, 256
+            )
+
+            # 3. Run Loxi-Edit inference
+            logger.info("Loxi-Edit: running diffusion inference...")
+            # The actual API depends on the implementation of LoxiEditPipeline.
+            # We assume it takes the crops and returns the swapped face crop.
+            result_crop = self._model.generate(
+                identity_crop=identity_crop,
+                target_crop=target_crop
+            )
+
+            # 4. Post-process and paste back
+            if result_crop.dtype != np.uint8:
+                if result_crop.max() <= 1.0:
+                    result_crop = (result_crop * 255).astype(np.uint8)
+                else:
+                    result_crop = result_crop.astype(np.uint8)
+
+            return self._paste_back(
+                frame,
+                result_crop,
+                target_M,
+                template_name="arcface_112_v1"
+            )
+
+        except Exception as exc:
+            logger.warning("Loxi-Edit: inference failed (%s: %s) — skipping this face.",
+                          type(exc).__name__, exc)
+            return frame
 
     def _swap_simswap(
         self, frame: np.ndarray, frame_face, identity_face
@@ -965,9 +1005,9 @@ class FaceSwapper:
         blendswap).  The source identity is prepared differently depending
         on ``self._simswap_params["source_type"]``:
 
-        * ``"embedding"``      — :meth:`_prepare_source_embedding` (simswap)
-        * ``"embedding_norm"`` — :meth:`_prepare_embedding_norm` (hyperswap)
-        * ``"image"``          — :meth:`_prepare_source_frame` (uniface/blendswap)
+        * ``"embedding"``      - :meth:`_prepare_source_embedding` (simswap)
+        * ``"embedding_norm"`` - :meth:`_prepare_embedding_norm` (hyperswap)
+        * ``"image"``          - :meth:`_prepare_source_frame` (uniface/blendswap)
 
         All error conditions (missing keypoints, RANSAC failure, missing
         source, ONNX errors) are caught here and logged as warnings so

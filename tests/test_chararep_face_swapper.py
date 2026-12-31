@@ -487,3 +487,66 @@ class TestPasteBack:
         mask1 = swapper._canonical_paste_mask(256, "arcface_128")
         mask2 = swapper._canonical_paste_mask(256, "arcface_128")
         assert mask1 is mask2
+
+
+class TestFaceSwapperLoxi:
+    def test_loads_loxi(self, tmp_path, monkeypatch):
+        # Mock LoxiEditPipeline.from_pretrained so it doesn't try to download anything
+        with patch("chararep.loxi_edit.LoxiEditPipeline.from_pretrained") as mock_pretrained:
+            mock_instance = MagicMock()
+            mock_pretrained.return_value = mock_instance
+            
+            cfg = _make_cfg(tmp_path, "loxi_model_dir")
+            swapper = FaceSwapper(cfg)
+            
+            assert swapper._model_type == "loxi"
+            assert swapper._loxi_pipeline == mock_instance
+            mock_pretrained.assert_called_once()
+
+    def test_swap_loxi_success(self, tmp_path, monkeypatch):
+        # Setup
+        with patch("chararep.loxi_edit.LoxiEditPipeline.from_pretrained") as mock_pretrained:
+            mock_instance = MagicMock()
+            mock_pretrained.return_value = mock_instance
+            
+            cfg = _make_cfg(tmp_path, "loxi_model_dir")
+            swapper = FaceSwapper(cfg)
+            
+            # Mock the generate method
+            # LoxiEditPipeline.generate returns a numpy array (BGR)
+            fake_result = np.zeros((128, 128, 3), dtype=np.uint8)
+            mock_instance.generate.return_value = fake_result
+
+            frame = np.zeros((480, 640, 3), dtype=np.uint8)
+            source_face = _make_face()
+            target_face = _make_face()
+
+            # We'll mock the _warp_face and _paste_back to focus on the Loxi-Edit integration logic
+            with patch.object(FaceSwapper, '_warp_face', return_value=(np.zeros((128, 128, 3), dtype=np.uint8), np.eye(2, 3))) as mock_warp:
+                with patch.object(FaceSwapper, '_paste_back', return_value=frame) as mock_paste:
+                    result = swapper.swap(frame, source_face, target_face)
+                    
+                    assert result.shape == frame.shape
+                    mock_instance.generate.assert_called_once()
+                    mock_warp.assert_called()
+                    mock_paste.assert_called()
+
+    def test_swap_loxi_error_handling(self, tmp_path, monkeypatch):
+        # Test that it gracefully skips the face if Loxi fails
+        with patch("chararep.loxi_edit.LoxiEditPipeline.from_pretrained") as mock_pretrained:
+            mock_instance = MagicMock()
+            mock_pretrained.return_value = mock_instance
+            # Force an error in generate
+            mock_instance.generate.side_effect = Exception("Diffusion failure")
+            
+            cfg = _make_cfg(tmp_path, "loxi_model_dir")
+            swapper = FaceSwapper(cfg)
+            
+            frame = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+            source_face = _make_face()
+            target_face = _make_face()
+            
+            # If it fails, it should return the original frame (as per FaceSwapper implementation)
+            result = swapper.swap(frame, source_face, target_face)
+            
+            np.testing.assert_array_equal(result, frame)
