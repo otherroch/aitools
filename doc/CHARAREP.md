@@ -23,11 +23,11 @@ Video File
 └────────┬─────────┘
          ▼
 ┌──────────────────┐
-│  Face Swap        │  (face_swapper.py – inswapper_128 ONNX model)
+│  Face Swap        │  (face_swapper.py – inswapper / SimSwap-family ONNX model)
 └────────┬─────────┘
          ▼
 ┌──────────────────┐
-│  Face Enhancement │  (face_enhancer.py – GFPGAN restoration)
+│  Face Enhancement │  (face_enhancer.py – GFPGAN / CodeFormer restoration)
 └────────┬─────────┘
          ▼
 ┌──────────────────┐
@@ -59,9 +59,11 @@ Video File
 ### Model files
 
 1. **InsightFace buffalo_l** – auto-downloaded on first run to `~/.insightface/models/`.
-2. **inswapper_128.onnx** – download manually and place at `~/.insightface/models/inswapper_128.onnx`.
+2. **inswapper_128.onnx** – default face-swap model; download manually and place at `~/.insightface/models/inswapper_128.onnx`.
    - Source: <https://github.com/deepinsight/insightface/tree/master/examples/in_swapper>
-3. **GFPGAN v1.4** – auto-downloaded by the `gfpgan` package on first run.
+   - Other swap families are auto-detected from the filename and selected with `--swap-model-path`: SimSwap (`simswap_256.onnx`, `simswap_unofficial_512.onnx`), uniface (`uniface_256.onnx`), hyperswap (`hyperswap_1a/1b/1c_256.onnx`), and blendswap (`blendswap_256.onnx`). SimSwap-family models optionally accept an embedding converter (`crossface_simswap.onnx`) via `--embedding-converter-path`.
+3. **GFPGAN v1.4** – auto-downloaded by the `gfpgan` package on first run (default enhancement backend).
+4. **CodeFormer ONNX** – optional enhancement backend (`--enhance-model codeformer_onnx`); point `--enhance-model-path` at a CodeFormer `.onnx` file (required for this backend).
 
 ## Installation
 
@@ -157,7 +159,7 @@ Example `swap_config.json`:
 | `--char` | Character mapping (repeat up to 3×) | required |
 | `--config` | JSON config file | – |
 | `--similarity-threshold` | Cosine-similarity threshold for identity matching | `0.5` |
-| `--swap-model-path` | Path to face-swap ONNX model (`inswapper`/`simswap`) | auto-detect |
+| `--swap-model-path` | Path to face-swap ONNX model (inswapper, SimSwap, uniface, hyperswap, blendswap — family auto-detected from filename) | auto-detect |
 | `--embedding-converter-path` | Optional SimSwap embedding converter ONNX path | none |
 | `--detection-model` | InsightFace model pack name | `buffalo_l` |
 | `--detect-size` | Detection resolution (try 1024 for HD video) | `640` |
@@ -169,9 +171,11 @@ Example `swap_config.json`:
 | `--batch` | Parallel workers for swap/blend/enhance | `4` |
 | `--no-fp16` | Disable FP16 and use FP32 | false |
 | `--codec` | Output video codec | `libx264` |
-| `--blend-mode` | `seamless` or `alpha` | seamless |
+| `--blend-mode` | `seamless` or `alpha` | `alpha` |
 | `--blender-blur` | Gaussian blur kernel size for mask edges | `15` |
-| `--blender-erode` | Pixels to erode from mask edge | `5` |
+| `--blender-erode` | Pixels to erode from mask edge | `2` |
+| `--temporal-smooth-alpha` | Previous-frame weight for overlap-only temporal smoothing (`0` disables) | `0` |
+| `--scene-cut-threshold` | Mean per-pixel grayscale difference above which a scene cut resets temporal state (`0` disables) | `25.0` |
 | `--crf` | Output quality (lower=better) | 18 |
 | `--no-audio` | Don't copy original audio | false |
 | `-v` / `--verbose` | Debug logging | false |
@@ -385,8 +389,8 @@ To replace more than 3 characters, run the pipeline in multiple passes.
 | `video_io.py` | Threaded video reader & ffmpeg-based writer |
 | `face_detector.py` | Face detection via `face_ops.get_backend()` + IoU tracker |
 | `face_recognizer.py` | ArcFace gallery + identity matching (via shared `FaceBackend`) |
-| `face_swapper.py` | inswapper_128 face transfer |
-| `face_enhancer.py` | GFPGAN face restoration |
+| `face_swapper.py` | inswapper / SimSwap-family face transfer |
+| `face_enhancer.py` | GFPGAN / CodeFormer face restoration |
 | `face_blender.py` | Poisson / alpha mask blending |
 | `pipeline.py` | End-to-end pipeline orchestrator |
 | `main.py` | CLI argument parsing & entry point |

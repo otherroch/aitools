@@ -71,7 +71,7 @@ class PipelineConfig:
     # smoothing history, tracker tracks, temporal blend buffers) so that
     # stale data from the previous scene does not contaminate the new one.
     # 0.0 disables scene-cut detection.
-    scene_cut_threshold: float = 35.0
+    scene_cut_threshold: float = 25.0
 
     # ── Temporal smoothing ────────────────────────────────────────────────
     # Previous-frame weight for overlap-only temporal smoothing.

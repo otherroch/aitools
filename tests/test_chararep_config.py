@@ -64,6 +64,9 @@ class TestPipelineConfigDefaults:
         assert cfg.blend_mode == "alpha"
         assert cfg.mask_blur_kernel == 15
         assert cfg.mask_erode_pixels == 2
+        assert cfg.scene_cut_threshold == 25.0
+        assert cfg.temporal_smooth_alpha == 0.0
+        assert cfg.enable_timers is False
         assert cfg.log_level == "INFO"
         assert cfg.log_file is None
 

@@ -4,5 +4,6 @@
     ],
     "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
-    "workbench.tips.enabled": false
+    "workbench.tips.enabled": false,
+    "cmake.sourceDirectory": "C:/Users/other/aitools/triton"
 }
