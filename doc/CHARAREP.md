@@ -284,7 +284,9 @@ preserving motion, expressions, and scene. Select it with
 Because Loxi-Edit's dependencies are heavy and version-pinned, they are
 **not** installed into the `chararep` environment. Instead, the engine runs
 the Loxi-Edit repository's own inference entry point as a subprocess and
-muxes the original audio back into the generated video afterwards.
+muxes the original audio back into the generated video afterwards. The
+backend always runs Loxi-Edit with `--once`, so each `chararep` run
+produces exactly one output and exits.
 
 ### Prerequisites
 
@@ -310,6 +312,9 @@ muxes the original audio back into the generated video afterwards.
    └── Wan2.1_VAE.pth
    ```
 
+3. Ensure `replace.npz` exists in the root of your Loxi-Edit checkout.
+   The upstream `eval_loxi_edit.py` loads it by relative path at runtime.
+
 ### Usage
 
 ```bash
@@ -330,7 +335,7 @@ character.
 
 | Flag | Description | Default |
 |---|---|---|
-| `--loxiedit-repo` | Loxi-Edit repository checkout (must contain `eval_loxi_edit.py`) | required |
+| `--loxiedit-repo` | Loxi-Edit repository checkout (must contain `eval_loxi_edit.py` and `replace.npz`) | required |
 | `--loxiedit-ckpt` | Checkpoint directory (`high_noise_model/`, `low_noise_model/`, `Wan2.1_VAE.pth`) | required |
 | `--loxiedit-height` | Generation height, multiple of 16 | `832` |
 | `--loxiedit-width` | Generation width, multiple of 16 | `480` |

@@ -22,6 +22,7 @@ from chararep.loxiedit import (
     CKPT_VAE,
     EVAL_SCRIPT,
     LoxiEditEngine,
+    REPLACE_CONTEXT,
 )
 
 
@@ -35,6 +36,7 @@ def _make_loxiedit_setup(tmp_path, **cfg_kw):
     repo = tmp_path / "Loxi-Edit"
     repo.mkdir()
     (repo / EVAL_SCRIPT).write_text("# eval script stub\n")
+    (repo / REPLACE_CONTEXT).write_bytes(b"")
 
     ckpt = tmp_path / "ckpt"
     for sub in CKPT_SUBDIRS:
@@ -87,6 +89,12 @@ class TestLoxiEditEngineValidation:
         with pytest.raises(ValueError, match=EVAL_SCRIPT):
             LoxiEditEngine(cfg)
 
+    def test_missing_replace_context(self, tmp_path):
+        cfg, repo, _, _, _ = _make_loxiedit_setup(tmp_path)
+        (repo / REPLACE_CONTEXT).unlink()
+        with pytest.raises(ValueError, match=REPLACE_CONTEXT):
+            LoxiEditEngine(cfg)
+
     def test_missing_ckpt_dir(self, tmp_path):
         cfg, _, _, _, _ = _make_loxiedit_setup(tmp_path)
         cfg.loxiedit_ckpt_dir = str(tmp_path / "no_ckpt")
@@ -134,6 +142,7 @@ class TestBuildCommand:
         assert cmd[cmd.index("--height") + 1] == "832"
         assert cmd[cmd.index("--width") + 1] == "480"
         assert cmd[cmd.index("--output") + 1] == cfg.output_video
+        assert "--once" in cmd
         assert "--max-chunks" not in cmd
         assert "--mxfp8" not in cmd
         assert "--fuse_qkv" not in cmd

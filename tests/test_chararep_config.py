@@ -1,7 +1,6 @@
 """Tests for config.py."""
 
-import os
-import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -220,6 +219,7 @@ def _make_loxiedit_cfg(tmp_path, **kw):
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "eval_loxi_edit.py").write_text("")
+    (repo / "replace.npz").write_bytes(b"")
     ckpt = tmp_path / "ckpt"
     (ckpt / "high_noise_model").mkdir(parents=True)
     (ckpt / "low_noise_model").mkdir(parents=True)
@@ -282,6 +282,12 @@ class TestEngineValidation:
         cfg.loxiedit_ckpt_dir = str(tmp_path / "missing")
         errors = cfg.validate()
         assert any("loxiedit_ckpt_dir" in e for e in errors)
+
+    def test_loxiedit_missing_replace_context(self, tmp_path):
+        cfg = _make_loxiedit_cfg(tmp_path)
+        (Path(cfg.loxiedit_repo) / "replace.npz").unlink()
+        errors = cfg.validate()
+        assert any("replace.npz" in e for e in errors)
 
     def test_loxiedit_bad_resolution(self, tmp_path):
         cfg = _make_loxiedit_cfg(tmp_path, loxiedit_height=100)

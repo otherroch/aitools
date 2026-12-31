@@ -158,10 +158,15 @@ class PipelineConfig:
                 "loxiedit_repo is required and must be a Loxi-Edit repository "
                 f"directory: {self.loxiedit_repo!r}"
             )
-        elif not (repo / "eval_loxi_edit.py").is_file():
-            errors.append(
-                f"eval_loxi_edit.py not found in loxiedit_repo: {repo}"
-            )
+        else:
+            if not (repo / "eval_loxi_edit.py").is_file():
+                errors.append(
+                    f"eval_loxi_edit.py not found in loxiedit_repo: {repo}"
+                )
+            if not (repo / "replace.npz").is_file():
+                errors.append(
+                    f"replace.npz not found in loxiedit_repo: {repo}"
+                )
         ckpt = Path(self.loxiedit_ckpt_dir) if self.loxiedit_ckpt_dir else None
         if ckpt is None or not ckpt.is_dir():
             errors.append(

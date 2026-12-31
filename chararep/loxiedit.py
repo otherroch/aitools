@@ -34,6 +34,9 @@ EVAL_SCRIPT = "eval_loxi_edit.py"
 CKPT_SUBDIRS = ("high_noise_model", "low_noise_model")
 CKPT_VAE = "Wan2.1_VAE.pth"
 
+#: Context file loaded by ``eval_loxi_edit.py`` from repo root.
+REPLACE_CONTEXT = "replace.npz"
+
 
 class LoxiEditEngine:
     """Drive the Soul-AILab/Loxi-Edit model through its eval script.
@@ -62,6 +65,10 @@ class LoxiEditEngine:
             raise ValueError(
                 f"{EVAL_SCRIPT} not found in loxiedit_repo: {repo}"
             )
+        if not (repo / REPLACE_CONTEXT).is_file():
+            raise ValueError(
+                f"{REPLACE_CONTEXT} not found in loxiedit_repo: {repo}"
+            )
         ckpt = Path(self._cfg.loxiedit_ckpt_dir)
         if not ckpt.is_dir():
             raise ValueError(
@@ -82,6 +89,16 @@ class LoxiEditEngine:
             raise ValueError(
                 "Loxi-Edit engine replaces a single performer with one "
                 "reference character; provide exactly one character mapping"
+            )
+        if not self._cfg.characters[0].portrait_paths:
+            raise ValueError(
+                "Loxi-Edit requires one portrait image in the single "
+                "character mapping"
+            )
+        reference_image = Path(self._cfg.characters[0].portrait_paths[0])
+        if not reference_image.is_file():
+            raise ValueError(
+                f"Loxi-Edit reference image not found: {reference_image}"
             )
 
     # ── reference image ─────────────────────────────────────────────────
@@ -110,6 +127,7 @@ class LoxiEditEngine:
             "--height", str(cfg.loxiedit_height),
             "--width", str(cfg.loxiedit_width),
             "--output", str(output_path if output_path is not None else cfg.output_video),
+            "--once",
         ]
         if cfg.loxiedit_max_chunks is not None:
             cmd += ["--max-chunks", str(cfg.loxiedit_max_chunks)]
@@ -124,9 +142,10 @@ class LoxiEditEngine:
     def run(self) -> dict:
         """Generate the replacement video and return pipeline-compatible stats."""
         cfg = self._cfg
-        tmp_output = cfg.output_video + ".loxiedit.tmp.mp4"
+        tmp_output = Path(cfg.output_video + ".loxiedit.tmp.mp4")
+        tmp_output.unlink(missing_ok=True)
 
-        cmd = self.build_command(output_path=tmp_output)
+        cmd = self.build_command(output_path=str(tmp_output))
         logger.info(
             "Loxi-Edit engine: running %s in %s", " ".join(cmd), cfg.loxiedit_repo
         )
@@ -140,12 +159,18 @@ class LoxiEditEngine:
             raise RuntimeError(
                 f"Loxi-Edit generation failed (exit code {result.returncode})"
             )
-        if not Path(tmp_output).is_file():
+        if not tmp_output.is_file():
             raise RuntimeError(
                 f"Loxi-Edit generation produced no output file: {tmp_output}"
             )
 
-        frames_total = self._count_frames(tmp_output)
+        if cfg.copy_audio:
+            final_output = self._mux_audio(tmp_output)
+        else:
+            tmp_output.replace(cfg.output_video)
+            final_output = Path(cfg.output_video)
+
+        frames_total = self._count_frames(str(final_output))
         logger.info(
             "Loxi-Edit generation complete: %d frames in %.1fs (%.1f fps)",
             frames_total,
@@ -153,16 +178,15 @@ class LoxiEditEngine:
             frames_total / elapsed if elapsed > 0 else 0.0,
         )
 
-        if cfg.copy_audio:
-            self._mux_audio(tmp_output)
-        else:
-            Path(tmp_output).rename(cfg.output_video)
+        faces_swapped = (
+            frames_total if frames_total > 0 else len(cfg.characters)
+        )
 
         return {
             "engine": "loxiedit",
             "frames_total": frames_total,
             "frames_swapped": frames_total,
-            "faces_swapped": len(cfg.characters),
+            "faces_swapped": faces_swapped,
             "elapsed_s": elapsed,
             "frames_detected": frames_total,
             "faces_identified": 0,
@@ -171,13 +195,13 @@ class LoxiEditEngine:
 
     # ── helpers ─────────────────────────────────────────────────────────
 
-    def _mux_audio(self, generated_path: str) -> None:
+    def _mux_audio(self, generated_path: Path) -> Path:
         """Mux the original audio into the generated video with ffmpeg."""
         logger.info("Muxing original audio into generated video...")
         cmd = [
             "ffmpeg",
             "-y",
-            "-i", generated_path,
+            "-i", str(generated_path),
             "-i", self._cfg.input_video,
             "-c:v", "copy",
             "-c:a", "aac",
@@ -192,30 +216,32 @@ class LoxiEditEngine:
             )
         except subprocess.TimeoutExpired:
             logger.warning("Audio mux timed out – output will have no audio.")
-            Path(generated_path).rename(self._cfg.output_video)
-            return
+            generated_path.replace(self._cfg.output_video)
+            return Path(self._cfg.output_video)
         if result.returncode == 0:
-            Path(generated_path).unlink(missing_ok=True)
+            generated_path.unlink(missing_ok=True)
             logger.info("Audio muxed successfully.")
+            return Path(self._cfg.output_video)
         else:
             logger.warning(
                 "Audio mux failed (output will have no audio): %s",
                 result.stderr[-500:] if result.stderr else "",
             )
             # Fall back to video-only output
-            Path(generated_path).rename(self._cfg.output_video)
+            generated_path.replace(self._cfg.output_video)
+            return Path(self._cfg.output_video)
 
     @staticmethod
     def _count_frames(video_path: str) -> int:
         """Best-effort frame count of a video file via OpenCV."""
-        try:
+        try:  # pragma: no cover - import guard for minimal environments
             import cv2
-
-            cap = cv2.VideoCapture(video_path)
-            try:
-                return int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            finally:
-                cap.release()
-        except Exception:  # pragma: no cover – diagnostics only
+        except ImportError:
             logger.warning("Could not count frames in %s", video_path)
             return 0
+
+        cap = cv2.VideoCapture(video_path)
+        try:
+            return int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        finally:
+            cap.release()

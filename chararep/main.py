@@ -105,7 +105,8 @@ Loxi-Edit engine
   # Video-level character replacement via the Soul-AILab Loxi-Edit
   # diffusion model.  Requires a Loxi-Edit repository checkout and
   # checkpoint directory, plus exactly one --char mapping (the first
-  # REPLACE image is used as the reference character).
+  # REPLACE image is used as the reference character). The repo must
+  # include eval_loxi_edit.py and replace.npz.
   chararep -i input.mp4 -o output.mp4 \
       --engine loxiedit \
       --char originals/performer replacements/anime_hero \
@@ -207,7 +208,7 @@ Loxi-Edit engine
         default=None,
         help=(
             "Path to a Soul-AILab/Loxi-Edit repository checkout "
-            "(must contain eval_loxi_edit.py).  Required with "
+            "(must contain eval_loxi_edit.py and replace.npz).  Required with "
             "--engine loxiedit."
         ),
     )
