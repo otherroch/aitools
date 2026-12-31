@@ -69,13 +69,13 @@ Examples
 
   Folder layout:
     originals/
-      villain/             ← photos of the original "villain" face in the video
+      villain/             <- photos of the original "villain" face in the video
         screenshot1.jpg
         screenshot2.png
       hero/
         hero_frame.jpg
     replacements/
-      villain/             ← photos of the new face to swap in for "villain"
+      villain/             <- photos of the new face to swap in for "villain"
         new_face1.jpg
       hero/
         new_hero.jpg
@@ -99,6 +99,19 @@ Config JSON format
     "enable_face_enhancement": true,
     "device_id": 0
   }
+
+Loxi-Edit engine
+----------------
+  # Video-level character replacement via the Soul-AILab Loxi-Edit
+  # diffusion model.  Requires a Loxi-Edit repository checkout and
+  # checkpoint directory, plus exactly one --char mapping (the first
+  # REPLACE image is used as the reference character).
+  chararep -i input.mp4 -o output.mp4 \
+      --engine loxiedit \
+      --char originals/performer replacements/anime_hero \
+      --loxiedit-repo /path/to/Loxi-Edit \
+      --loxiedit-ckpt /path/to/Loxi-Edit-checkpoint \
+      --loxiedit-python /path/to/loxiedit-env/bin/python
 """,
     )
 
@@ -171,6 +184,87 @@ Config JSON format
         default=640,
         metavar="N",
         help="Detection resolution: frame is resized to NxN before RetinaFace runs (default: 640). Try 1024 for better landmark precision on HD video.",
+    )
+
+    # ── Engine selection ────────────────────────────────────────────────
+    p.add_argument(
+        "--engine",
+        choices=["swap", "loxiedit"],
+        default=PipelineConfig.engine,
+        help=(
+            f"Character-replacement backend (default: {PipelineConfig.engine}). "
+            "'swap' runs the frame-wise ONNX face-swap pipeline. "
+            "'loxiedit' delegates the whole video to the Soul-AILab Loxi-Edit "
+            "autoregressive diffusion model (video-level character "
+            "replacement driven by a single reference image); requires "
+            "--loxiedit-repo and --loxiedit-ckpt and exactly one --char."
+        ),
+    )
+
+    # ── Loxi-Edit backend ───────────────────────────────────────────────
+    p.add_argument(
+        "--loxiedit-repo",
+        default=None,
+        help=(
+            "Path to a Soul-AILab/Loxi-Edit repository checkout "
+            "(must contain eval_loxi_edit.py).  Required with "
+            "--engine loxiedit."
+        ),
+    )
+    p.add_argument(
+        "--loxiedit-ckpt",
+        default=None,
+        help=(
+            "Path to the Loxi-Edit checkpoint directory (must contain "
+            "high_noise_model/, low_noise_model/ and Wan2.1_VAE.pth).  "
+            "Required with --engine loxiedit."
+        ),
+    )
+    p.add_argument(
+        "--loxiedit-height",
+        type=int,
+        default=PipelineConfig.loxiedit_height,
+        help=(
+            "Generation height in pixels, multiple of 16 "
+            f"(default: {PipelineConfig.loxiedit_height})."
+        ),
+    )
+    p.add_argument(
+        "--loxiedit-width",
+        type=int,
+        default=PipelineConfig.loxiedit_width,
+        help=(
+            "Generation width in pixels, multiple of 16 "
+            f"(default: {PipelineConfig.loxiedit_width})."
+        ),
+    )
+    p.add_argument(
+        "--loxiedit-max-chunks",
+        type=int,
+        default=None,
+        help=(
+            "Stop Loxi-Edit generation after N latent chunks "
+            "(default: process the full driving video)."
+        ),
+    )
+    p.add_argument(
+        "--loxiedit-python",
+        default=None,
+        help=(
+            "Python interpreter of the Loxi-Edit environment "
+            "(default: the current interpreter).  Point this at the "
+            "conda env created from the Loxi-Edit requirements.txt."
+        ),
+    )
+    p.add_argument(
+        "--loxiedit-mxfp8",
+        action="store_true",
+        help="Use the MXFP8 GEMM path (passes --mxfp8 to eval_loxi_edit.py).",
+    )
+    p.add_argument(
+        "--loxiedit-fuse-qkv",
+        action="store_true",
+        help="Fuse self-attention QKV projections (passes --fuse_qkv).",
     )
 
     # ── Enhancement ──────────────────────────────────────────────────────
@@ -389,6 +483,15 @@ def _build_config_from_args(args: argparse.Namespace) -> PipelineConfig:
         input_video=args.input_video or "",
         output_video=args.output_video or "",
         characters=characters,
+        engine=getattr(args, "engine", PipelineConfig.engine),
+        loxiedit_repo=getattr(args, "loxiedit_repo", None) or "",
+        loxiedit_ckpt_dir=getattr(args, "loxiedit_ckpt", None) or "",
+        loxiedit_height=getattr(args, "loxiedit_height", PipelineConfig.loxiedit_height),
+        loxiedit_width=getattr(args, "loxiedit_width", PipelineConfig.loxiedit_width),
+        loxiedit_max_chunks=getattr(args, "loxiedit_max_chunks", None),
+        loxiedit_python=getattr(args, "loxiedit_python", None),
+        loxiedit_mxfp8=getattr(args, "loxiedit_mxfp8", False),
+        loxiedit_fuse_qkv=getattr(args, "loxiedit_fuse_qkv", False),
         detection_model=args.detection_model,
         detection_size=(args.detect_size, args.detect_size),
         swap_model_path=args.swap_model_path,

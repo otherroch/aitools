@@ -209,3 +209,86 @@ class TestPipelineConfigValidate:
         )
         errors = cfg.validate()
         assert errors == []
+
+# ---------------------------------------------------------------------------
+# Engine selection / Loxi-Edit validation
+# ---------------------------------------------------------------------------
+
+
+def _make_loxiedit_cfg(tmp_path, **kw):
+    """Build a PipelineConfig with a valid Loxi-Edit repo/ckpt layout."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "eval_loxi_edit.py").write_text("")
+    ckpt = tmp_path / "ckpt"
+    (ckpt / "high_noise_model").mkdir(parents=True)
+    (ckpt / "low_noise_model").mkdir(parents=True)
+    (ckpt / "Wan2.1_VAE.pth").write_bytes(b"")
+    video = tmp_path / "video.mp4"
+    video.touch()
+    portrait = tmp_path / "portrait.jpg"
+    portrait.touch()
+    defaults = dict(
+        input_video=str(video),
+        output_video="out.mp4",
+        engine="loxiedit",
+        loxiedit_repo=str(repo),
+        loxiedit_ckpt_dir=str(ckpt),
+        characters=[
+            CharacterMapping(
+                source_label="hero",
+                reference_paths=[],  # not required for loxiedit
+                portrait_paths=[str(portrait)],
+            )
+        ],
+    )
+    defaults.update(kw)
+    return PipelineConfig(**defaults)
+
+
+class TestEngineValidation:
+    def test_default_engine_is_swap(self):
+        cfg = PipelineConfig()
+        assert cfg.engine == "swap"
+        assert cfg.loxiedit_height == 832
+        assert cfg.loxiedit_width == 480
+        assert cfg.loxiedit_max_chunks is None
+
+    def test_unknown_engine_rejected(self):
+        cfg = PipelineConfig(input_video="x.mp4", output_video="o.mp4", engine="magic")
+        errors = cfg.validate()
+        assert any("Unknown engine" in e for e in errors)
+
+    def test_valid_loxiedit_config(self, tmp_path):
+        cfg = _make_loxiedit_cfg(tmp_path)
+        assert cfg.validate() == []
+
+    def test_loxiedit_multiple_characters_rejected(self, tmp_path):
+        cfg = _make_loxiedit_cfg(tmp_path)
+        cfg.characters.append(
+            CharacterMapping(source_label="v2", portrait_paths=["p.jpg"])
+        )
+        errors = cfg.validate()
+        assert any("exactly one --char" in e for e in errors)
+
+    def test_loxiedit_missing_repo(self, tmp_path):
+        cfg = _make_loxiedit_cfg(tmp_path)
+        cfg.loxiedit_repo = str(tmp_path / "missing")
+        errors = cfg.validate()
+        assert any("loxiedit_repo" in e for e in errors)
+
+    def test_loxiedit_missing_ckpt(self, tmp_path):
+        cfg = _make_loxiedit_cfg(tmp_path)
+        cfg.loxiedit_ckpt_dir = str(tmp_path / "missing")
+        errors = cfg.validate()
+        assert any("loxiedit_ckpt_dir" in e for e in errors)
+
+    def test_loxiedit_bad_resolution(self, tmp_path):
+        cfg = _make_loxiedit_cfg(tmp_path, loxiedit_height=100)
+        errors = cfg.validate()
+        assert any("loxiedit_height" in e and "multiple of 16" in e for e in errors)
+
+    def test_loxiedit_bad_max_chunks(self, tmp_path):
+        cfg = _make_loxiedit_cfg(tmp_path, loxiedit_max_chunks=0)
+        errors = cfg.validate()
+        assert any("loxiedit_max_chunks" in e for e in errors)

@@ -261,6 +261,95 @@ stats = pipeline.run()
 print(stats)  # {'frames_total': 1200, 'frames_swapped': 450, ...}
 ```
 
+## Loxi-Edit engine (video-level diffusion backend)
+
+In addition to the frame-wise ONNX face swap, `chararep` can delegate the
+whole video to **[Loxi-Edit](https://github.com/Soul-AILab/Loxi-Edit)**
+(Soul-AILab), a 1.3B four-step autoregressive diffusion model that replaces
+the performer in a driving video with the character from a **single
+reference image** — realistic person, anime character, or animal — while
+preserving motion, expressions, and scene. Select it with
+`--engine loxiedit`.
+
+### How it differs from the swap engine
+
+| | `--engine swap` (default) | `--engine loxiedit` |
+|---|---|---|
+| Method | Frame-wise face detection + ONNX face swap | Video-level autoregressive diffusion (regenerates whole frames) |
+| Characters per run | Up to 3 | Exactly **1** |
+| Reference images | FIND + REPLACE folders | Only the first REPLACE image is used as the character reference |
+| Runtime environment | This project's env (ONNX Runtime) | Separate Loxi-Edit conda env (torch 2.8, xfuser, SageAttention, optional vLLM/TensorRT) |
+| Invocation | In-process | Subprocess: `eval_loxi_edit.py` from a Loxi-Edit checkout |
+
+Because Loxi-Edit's dependencies are heavy and version-pinned, they are
+**not** installed into the `chararep` environment. Instead, the engine runs
+the Loxi-Edit repository's own inference entry point as a subprocess and
+muxes the original audio back into the generated video afterwards.
+
+### Prerequisites
+
+1. Clone and set up the Loxi-Edit environment (Python 3.10 + CUDA):
+
+   ```bash
+   git clone https://github.com/Soul-AILab/Loxi-Edit.git
+   conda create -n loxiedit python=3.10
+   conda activate loxiedit
+   pip install -r Loxi-Edit/requirements.txt
+   ```
+
+   Plus the optional accelerants described in the Loxi-Edit README
+   (SageAttention, vLLM; `lightx2v_kernel` only when using `--loxiedit-mxfp8`).
+
+2. Download the Loxi-Edit checkpoint (see the Loxi-Edit README / HuggingFace
+   page `Soul-AILab/Loxi-Edit`) into a directory that contains:
+
+   ```text
+   MODEL_PATH/
+   ├── high_noise_model/
+   ├── low_noise_model/
+   └── Wan2.1_VAE.pth
+   ```
+
+### Usage
+
+```bash
+chararep -i input.mp4 -o output.mp4 \
+    --engine loxiedit \
+    --char originals/performer replacements/anime_hero \
+    --loxiedit-repo /path/to/Loxi-Edit \
+    --loxiedit-ckpt /path/to/MODEL_PATH \
+    --loxiedit-python /path/to/loxiedit-env/bin/python
+```
+
+The FIND folder is still required by the `--char` interface (its name
+becomes the character label), but no face detection is performed — the
+first image in the REPLACE folder is passed to Loxi-Edit as the reference
+character.
+
+### Loxi-Edit options
+
+| Flag | Description | Default |
+|---|---|---|
+| `--loxiedit-repo` | Loxi-Edit repository checkout (must contain `eval_loxi_edit.py`) | required |
+| `--loxiedit-ckpt` | Checkpoint directory (`high_noise_model/`, `low_noise_model/`, `Wan2.1_VAE.pth`) | required |
+| `--loxiedit-height` | Generation height, multiple of 16 | `832` |
+| `--loxiedit-width` | Generation width, multiple of 16 | `480` |
+| `--loxiedit-max-chunks` | Stop after N latent chunks (partial generation) | full video |
+| `--loxiedit-python` | Interpreter of the Loxi-Edit environment | current Python |
+| `--loxiedit-mxfp8` | Use the MXFP8 GEMM path | false |
+| `--loxiedit-fuse-qkv` | Fuse self-attention QKV projections | false |
+
+JSON configs support the same fields (`"engine": "loxiedit"`,
+`"loxiedit_repo"`, `"loxiedit_ckpt_dir"`, …).
+
+### Performance
+
+Loxi-Edit sustains ~41 FPS at 480×832 on four RTX PRO 6000 GPUs with a mean
+steady-state latency of ~397 ms per frame. On a single consumer GPU expect
+slower-than-realtime generation; the model runs in bfloat16 and benefits
+significantly from SageAttention/vLLM FP8 kernels. Original audio is muxed
+back into the output unless `--no-audio` is given.
+
 ## Input requirements and restrictions
 
 ### Input video
@@ -388,6 +477,7 @@ To replace more than 3 characters, run the pipeline in multiple passes.
 | `face_swapper.py` | inswapper_128 face transfer |
 | `face_enhancer.py` | GFPGAN face restoration |
 | `face_blender.py` | Poisson / alpha mask blending |
+| `loxiedit.py` | Loxi-Edit diffusion backend (subprocess driver) |
 | `pipeline.py` | End-to-end pipeline orchestrator |
 | `main.py` | CLI argument parsing & entry point |
 

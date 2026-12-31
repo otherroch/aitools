@@ -522,6 +522,15 @@ class TestMain:
         mock_args.verbose = False
         mock_args.log_file = None
         mock_args.timers = False
+        mock_args.engine = "swap"
+        mock_args.loxiedit_repo = None
+        mock_args.loxiedit_ckpt = None
+        mock_args.loxiedit_height = 832
+        mock_args.loxiedit_width = 480
+        mock_args.loxiedit_max_chunks = None
+        mock_args.loxiedit_python = None
+        mock_args.loxiedit_mxfp8 = False
+        mock_args.loxiedit_fuse_qkv = False
 
         monkeypatch.setattr(main_module, "_parse_args", lambda: mock_args)
 
@@ -580,6 +589,15 @@ class TestMain:
         mock_args.verbose = False
         mock_args.log_file = None
         mock_args.timers = False
+        mock_args.engine = "swap"
+        mock_args.loxiedit_repo = None
+        mock_args.loxiedit_ckpt = None
+        mock_args.loxiedit_height = 832
+        mock_args.loxiedit_width = 480
+        mock_args.loxiedit_max_chunks = None
+        mock_args.loxiedit_python = None
+        mock_args.loxiedit_mxfp8 = False
+        mock_args.loxiedit_fuse_qkv = False
 
         monkeypatch.setattr(main_module, "_parse_args", lambda: mock_args)
 

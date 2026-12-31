@@ -30,6 +30,7 @@ from .face_enhancer import FaceEnhancer
 from .face_recognizer import FaceRecognizer
 from .face_swapper import FaceSwapper
 from .gpu_utils import gpu_mem_info, log_gpu_info, warmup_cuda
+from .loxiedit import LoxiEditEngine
 from .video_io import VideoReader, VideoWriter
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,14 @@ class CharacterReplacementPipeline:
 
     def __init__(self, cfg: PipelineConfig):
         self._cfg = cfg
+
+        # Loxi-Edit engine: video-level diffusion backend.  It runs the
+        # Soul-AILab/Loxi-Edit eval script as a subprocess, so none of the
+        # face detection / swap / enhancement components are loaded here.
+        if cfg.engine == "loxiedit":
+            logger.info("Initialising Loxi-Edit engine...")
+            self._loxiedit = LoxiEditEngine(cfg)
+            return
 
         # GPU diagnostics & warm-up
         log_gpu_info()
@@ -368,6 +377,10 @@ class CharacterReplacementPipeline:
 
     def run(self) -> dict:
         """Process the entire video and return run statistics."""
+        # Loxi-Edit engine handles the whole video in one generation pass.
+        if getattr(self, "_loxiedit", None) is not None:
+            return self._loxiedit.run()
+
         self._ensure_runtime_state()
 
         stats = {

@@ -27,6 +27,23 @@ class PipelineConfig:
     input_video: str = ""
     output_video: str = ""
 
+    # ── Engine selection ─────────────────────────────────────────────────
+    # "swap"     – frame-wise face detection + ONNX face swap (default)
+    # "loxiedit" – video-level character replacement via the Soul-AILab
+    #              Loxi-Edit autoregressive diffusion backend, executed as
+    #              a subprocess against a Loxi-Edit repository checkout.
+    engine: str = "swap"
+
+    # ── Loxi-Edit backend (only used when engine == "loxiedit") ─────────
+    loxiedit_repo: str = ""  # Soul-AILab/Loxi-Edit checkout containing eval_loxi_edit.py
+    loxiedit_ckpt_dir: str = ""  # checkpoint dir (high_noise_model/, low_noise_model/, Wan2.1_VAE.pth)
+    loxiedit_height: int = 832  # generation height (model default; must be divisible by 16)
+    loxiedit_width: int = 480  # generation width (model default; must be divisible by 16)
+    loxiedit_max_chunks: Optional[int] = None  # stop after N latent chunks (None = full video)
+    loxiedit_python: Optional[str] = None  # interpreter of the Loxi-Edit env (default: sys.executable)
+    loxiedit_mxfp8: bool = False  # pass --mxfp8 to eval_loxi_edit.py (MXFP8 GEMM path)
+    loxiedit_fuse_qkv: bool = False  # pass --fuse_qkv to eval_loxi_edit.py
+
     # ── Character mappings (up to 3) ─────────────────────────────────────
     characters: list[CharacterMapping] = field(default_factory=list)
 
@@ -94,12 +111,23 @@ class PipelineConfig:
             errors.append(f"input_video not found: {self.input_video}")
         if not self.output_video:
             errors.append("output_video is required")
+        if self.engine not in ("swap", "loxiedit"):
+            errors.append(
+                f"Unknown engine '{self.engine}' (expected 'swap' or 'loxiedit')"
+            )
         if len(self.characters) == 0:
             errors.append("At least one character mapping is required")
-        if len(self.characters) > 3:
+        if self.engine == "loxiedit":
+            if len(self.characters) > 1:
+                errors.append(
+                    "Loxi-Edit engine replaces a single performer with one "
+                    "reference character; provide exactly one --char mapping"
+                )
+            errors.extend(self._validate_loxiedit())
+        elif len(self.characters) > 3:
             errors.append("Maximum of 3 character replacements supported")
         for i, ch in enumerate(self.characters):
-            if not ch.reference_paths:
+            if self.engine != "loxiedit" and not ch.reference_paths:
                 errors.append(
                     f"Character '{ch.source_label}' has no reference images "
                     f"(needed to identify the face in the video)"
@@ -112,11 +140,60 @@ class PipelineConfig:
             if not ch.portrait_paths:
                 errors.append(
                     f"Character '{ch.source_label}' has no portrait images "
-                    f"(the replacement face)"
+                    f"(the replacement {'character' if self.engine == 'loxiedit' else 'face'})"
                 )
             for p in ch.portrait_paths:
                 if not Path(p).is_file():
                     errors.append(
                         f"Portrait not found for '{ch.source_label}': {p}"
                     )
+        return errors
+
+    def _validate_loxiedit(self) -> list[str]:
+        """Validate the Loxi-Edit backend paths and generation settings."""
+        errors: list[str] = []
+        repo = Path(self.loxiedit_repo) if self.loxiedit_repo else None
+        if repo is None or not repo.is_dir():
+            errors.append(
+                "loxiedit_repo is required and must be a Loxi-Edit repository "
+                f"directory: {self.loxiedit_repo!r}"
+            )
+        elif not (repo / "eval_loxi_edit.py").is_file():
+            errors.append(
+                f"eval_loxi_edit.py not found in loxiedit_repo: {repo}"
+            )
+        ckpt = Path(self.loxiedit_ckpt_dir) if self.loxiedit_ckpt_dir else None
+        if ckpt is None or not ckpt.is_dir():
+            errors.append(
+                "loxiedit_ckpt_dir is required and must be a directory: "
+                f"{self.loxiedit_ckpt_dir!r}"
+            )
+        else:
+            for sub in ("high_noise_model", "low_noise_model"):
+                if not (ckpt / sub).is_dir():
+                    errors.append(
+                        f"Missing Loxi-Edit checkpoint subdirectory "
+                        f"'{sub}' in {ckpt}"
+                    )
+            if not (ckpt / "Wan2.1_VAE.pth").is_file():
+                errors.append(
+                    f"Missing Wan2.1_VAE.pth in loxiedit_ckpt_dir: {ckpt}"
+                )
+        for name, value in (
+            ("loxiedit_height", self.loxiedit_height),
+            ("loxiedit_width", self.loxiedit_width),
+        ):
+            if value <= 0 or value % 16 != 0:
+                errors.append(
+                    f"{name} must be a positive multiple of 16 "
+                    f"(got {value})"
+                )
+        if (
+            self.loxiedit_max_chunks is not None
+            and self.loxiedit_max_chunks < 1
+        ):
+            errors.append(
+                "loxiedit_max_chunks must be >= 1 when set "
+                f"(got {self.loxiedit_max_chunks})"
+            )
         return errors
